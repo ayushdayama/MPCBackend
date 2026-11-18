@@ -8,6 +8,8 @@ from pathlib import Path
 import requests
 from cryptography.fernet import Fernet
 from firebase_admin import firestore
+from google.cloud.firestore_v1 import DELETE_FIELD
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -28,6 +30,10 @@ DEFAULT_REDIRECT_URI = "http://localhost:8000/auth/google/callback"
 
 
 class GoogleCalendarPermissionDenied(Exception):
+    pass
+
+
+class GoogleCalendarReauthorizationRequired(Exception):
     pass
 
 
@@ -171,7 +177,19 @@ def _calendar_service(username: str):
         client_secret=client["client_secret"],
         scopes=SCOPES,
     )
-    credentials.refresh(Request())
+    try:
+        credentials.refresh(Request())
+    except RefreshError as exc:
+        if any(
+            isinstance(detail, dict) and detail.get("error") == "invalid_grant"
+            for detail in exc.args
+        ):
+            _user_ref(username).set(
+                {"googleCalendar": {"encryptedRefreshToken": DELETE_FIELD}},
+                merge=True,
+            )
+            raise GoogleCalendarReauthorizationRequired from exc
+        raise
     return build("calendar", "v3", credentials=credentials, cache_discovery=False)
 
 
@@ -262,12 +280,15 @@ def _upsert_date_event(
             ).execute()
 
 
-def set_sync_error(username: str) -> None:
+def set_sync_error(
+    username: str,
+    message: str = "Calendar sync failed. Try syncing again.",
+) -> None:
     _user_ref(username).set(
         {
             "googleCalendar": {
                 "syncStatus": "error",
-                "syncError": "Calendar sync failed. Try syncing again.",
+                "syncError": message,
             }
         },
         merge=True,
@@ -319,6 +340,12 @@ def sync_all_recorded_dates(username: str) -> None:
                 }
             },
             merge=True,
+        )
+    except GoogleCalendarReauthorizationRequired:
+        logging.warning("Google Calendar authorization expired for app user %s", username)
+        set_sync_error(
+            username,
+            "Google Calendar authorization expired. Reconnect to continue syncing.",
         )
     except Exception:
         logging.exception("Calendar history sync failed for app user %s", username)
@@ -385,6 +412,12 @@ def desync_calendar_entries(username: str) -> None:
             deleted,
             username,
         )
+    except GoogleCalendarReauthorizationRequired:
+        logging.warning("Google Calendar authorization expired for app user %s", username)
+        set_sync_error(
+            username,
+            "Google Calendar authorization expired. Reconnect to continue syncing.",
+        )
     except Exception:
         logging.exception("Calendar de-sync failed for app user %s", username)
         set_sync_error(username)
@@ -403,4 +436,4 @@ def disconnect_calendar(username: str) -> None:
             )
         except requests.RequestException:
             logging.warning("Could not revoke the Google Calendar grant")
-    _user_ref(username).update({"googleCalendar": firestore.DELETE_FIELD})
+    _user_ref(username).update({"googleCalendar": DELETE_FIELD})
