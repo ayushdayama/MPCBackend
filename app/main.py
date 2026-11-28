@@ -412,7 +412,6 @@ TRAIN_STATUS = {
     "state": "idle",
     "last_run": None,
     "last_mae": None,
-    "last_error": None,
 }
 
 
@@ -420,17 +419,17 @@ def _train_model_task():
     from app.firebase_service import fetch_all_menstrual_data
     from app.model import train_model
 
-    TRAIN_STATUS.update({"state": "running", "last_error": None})
+    TRAIN_STATUS.update({"state": "running"})
     try:
         data = fetch_all_menstrual_data()
         if not data:
-            TRAIN_STATUS.update({"state": "failed", "last_error": "No menstrual data available for training"})
+            TRAIN_STATUS.update({"state": "failed"})
             return
         _, mae = train_model(data)
-        TRAIN_STATUS.update({"state": "ready", "last_run": datetime.utcnow().isoformat(), "last_mae": float(mae), "last_error": None})
-    except Exception as e:
-        logging.error(f"Training failed: {e}")
-        TRAIN_STATUS.update({"state": "failed", "last_error": str(e)})
+        TRAIN_STATUS.update({"state": "ready", "last_run": datetime.utcnow().isoformat(), "last_mae": float(mae)})
+    except Exception:
+        logging.exception("Model training failed")
+        TRAIN_STATUS.update({"state": "failed"})
 
 
 @app.post("/train-model")
@@ -447,7 +446,10 @@ def train_model_endpoint(
 
 @app.get("/train-status")
 def train_status(current_username: str = Depends(get_current_username)):
-    return TRAIN_STATUS
+    return {
+        "state": TRAIN_STATUS["state"],
+        "last_run": TRAIN_STATUS["last_run"],
+    }
 
 
 @app.get("/cycle_data/{username}")

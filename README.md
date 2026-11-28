@@ -55,10 +55,10 @@ pip install -r requirements.txt
 
 ### 4. Run the App Locally
 ```sh
-cd app
-uvicorn main:app --reload
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-- Access the UI at: [http://localhost:8000/cycle_predictor_ui.html](http://localhost:8000/cycle_predictor_ui.html)
+- Run this command from the `cycle-predictor/` project root, not from `app/`.
+- The separate frontend uses this backend by default at `http://127.0.0.1:8000` during local development.
 
 ### 5. (Optional) Reset Menstrual Data
 - Use `app/reset_menstrual_data.py` to initialize or reset your data (one-time script).
@@ -100,6 +100,8 @@ uvicorn main:app --reload
 
 ## Environment Variables
 - `FIREBASE_KEY_JSON`: Paste the full JSON content of your Firebase service account key (not a file path).
+- `FRONTEND_URL`: Frontend URL used after Google Calendar authorization. For production, set this to `https://mpcfrontend.pages.dev`.
+- `GOOGLE_OAUTH_REDIRECT_URI`: OAuth callback URL. For production behind Cloudflare Pages, set this to `https://mpcfrontend.pages.dev/api/auth/google/callback` and add the same URL to the Google OAuth client's authorized redirect URIs. The Pages `/api` function forwards the callback to the backend.
 
 ---
 
